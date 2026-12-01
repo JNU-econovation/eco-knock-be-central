@@ -17,6 +17,7 @@ def protobufVersion = '4.34.1'
 def springdocVersion = '3.0.3'
 def web3jVersion = '5.0.3'
 def querydslVersion = '7.4.0'
+def awsSdkVersion = '2.31.0'
 
 group = 'jnu.econovation'
 version = '0.0.1-SNAPSHOT'
@@ -115,6 +116,10 @@ dependencies {
 
     //jackson-hibernate
     implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310'
+
+    //aws s3 api (SeaweedFS)
+    implementation platform("software.amazon.awssdk:bom:${awsSdkVersion}")
+    implementation 'software.amazon.awssdk:s3'
 
     //web3j
     implementation "org.web3j:core:${web3jVersion}"

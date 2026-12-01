@@ -146,7 +146,7 @@ form.logout {
 
 table {
     width: 100%;
-    min-width: 860px;
+    min-width: 980px;
     border-collapse: collapse;
 }
 
@@ -252,6 +252,50 @@ button.primary:hover {
 
 button.danger {
     color: var(--danger);
+}
+
+button:disabled {
+    cursor: progress;
+    opacity: 0.6;
+}
+
+.icon-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.icon-field button {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.icon-field button[hidden] {
+    display: none;
+}
+
+.icon-mode-toggle {
+    display: inline-flex;
+    flex-shrink: 0;
+    padding: 2px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface-soft);
+}
+
+.icon-mode-toggle button {
+    min-height: 34px;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--muted);
+}
+
+.icon-mode-toggle button.active {
+    background: var(--surface-strong);
+    color: var(--text);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 
 .phone-preview {

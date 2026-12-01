@@ -40,6 +40,7 @@ object OpenApiConstants {
     const val GROUP_RECRUITMENT_PERIOD_INVALID_EXAMPLE_NAME = "GroupRecruitmentPeriodInvalid"
     const val GROUP_CAPACITY_INVALID_EXAMPLE_NAME = "GroupCapacityInvalid"
     const val GROUP_NEW_LEADER_NOT_MEMBER_EXAMPLE_NAME = "GroupNewLeaderNotMember"
+    const val BAD_IMAGE_CONTENT_TYPE_EXAMPLE_NAME = "BadImageContentType"
 
     const val EMPTY_SUCCESS_EXAMPLE_REF = "#/components/examples/EmptySuccess"
     const val INVALID_INPUT_VALUE_EXAMPLE_REF = "#/components/examples/InvalidInputValue"
@@ -74,4 +75,5 @@ object OpenApiConstants {
     const val GROUP_RECRUITMENT_PERIOD_INVALID_EXAMPLE_REF = "#/components/examples/GroupRecruitmentPeriodInvalid"
     const val GROUP_CAPACITY_INVALID_EXAMPLE_REF = "#/components/examples/GroupCapacityInvalid"
     const val GROUP_NEW_LEADER_NOT_MEMBER_EXAMPLE_REF = "#/components/examples/GroupNewLeaderNotMember"
+    const val BAD_IMAGE_CONTENT_TYPE_EXAMPLE_REF = "#/components/examples/BadImageContentType"
 }

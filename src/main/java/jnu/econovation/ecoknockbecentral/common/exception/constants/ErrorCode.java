@@ -69,7 +69,10 @@ public enum ErrorCode {
     GROUP_APPLICATION_CONTENT_INVALID(Domain.GROUP, HttpStatus.UNPROCESSABLE_CONTENT, 3, "지원 내용은 1자 이상 20자 이하여야 합니다."),
     GROUP_CAPACITY_INVALID(Domain.GROUP, HttpStatus.UNPROCESSABLE_CONTENT, 4, "그룹 정원은 1명 이상 50명 이하여야 합니다."),
     GROUP_APPLICANT_ALREADY_MEMBER(Domain.GROUP, HttpStatus.UNPROCESSABLE_CONTENT, 5, "이미 그룹원인 회원은 지원할 수 없습니다."),
-    GROUP_NEW_LEADER_NOT_MEMBER(Domain.GROUP, HttpStatus.UNPROCESSABLE_CONTENT, 6, "새 그룹장은 기존 그룹원이어야 합니다.");
+    GROUP_NEW_LEADER_NOT_MEMBER(Domain.GROUP, HttpStatus.UNPROCESSABLE_CONTENT, 6, "새 그룹장은 기존 그룹원이어야 합니다."),
+
+    // --- STORAGE ---
+    BAD_IMAGE_CONTENT_TYPE(Domain.STORAGE, HttpStatus.BAD_REQUEST, 1, "이미지 Content-Type은 [ image/png, image/jpeg, image/webp ] 만 가능합니다.");
 
     private final Domain domain;
     private final HttpStatus status;

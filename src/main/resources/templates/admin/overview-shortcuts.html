@@ -30,14 +30,14 @@
                 </div>
             </div>
 
-            <form id="shortcutForm" method="post" th:action="@{/admin/overview-shortcuts}">
+            <form id="shortcutForm" method="post" th:action="@{/admin/overview-shortcuts}" th:data-image-upload-url="@{/storage/images/upload-url}">
                 <div class="table-wrap">
                     <table>
                         <thead>
                         <tr>
                             <th>순서</th>
                             <th>이름</th>
-                            <th>아이콘 URL</th>
+                            <th>아이콘</th>
                             <th>이동 URL</th>
                             <th>작업</th>
                         </tr>
@@ -51,7 +51,15 @@
                                 <input data-field="name" th:name="|shortcuts[${status.index}].name|" th:value="${row.name}" maxlength="10" required>
                             </td>
                             <td>
-                                <input data-field="iconUrl" th:name="|shortcuts[${status.index}].iconUrl|" th:value="${row.iconUrl.value}" type="url" required>
+                                <div class="icon-field">
+                                    <div class="icon-mode-toggle">
+                                        <button type="button" class="active" data-action="icon-mode" data-icon-mode="link">링크</button>
+                                        <button type="button" data-action="icon-mode" data-icon-mode="upload">업로드</button>
+                                    </div>
+                                    <input data-field="iconUrl" th:name="|shortcuts[${status.index}].iconUrl|" th:value="${row.iconUrl.value}" type="url" required>
+                                    <button type="button" data-action="upload" hidden>파일 선택</button>
+                                    <input class="icon-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                                </div>
                             </td>
                             <td>
                                 <input data-field="targetUrl" th:name="|shortcuts[${status.index}].targetUrl|" th:value="${row.targetUrl.value}" type="url" required>
@@ -113,7 +121,15 @@
             <input data-field="name" name="shortcuts[0].name" maxlength="10" required>
         </td>
         <td>
-            <input data-field="iconUrl" name="shortcuts[0].iconUrl" type="url" required>
+            <div class="icon-field">
+                <div class="icon-mode-toggle">
+                    <button type="button" class="active" data-action="icon-mode" data-icon-mode="link">링크</button>
+                    <button type="button" data-action="icon-mode" data-icon-mode="upload">업로드</button>
+                </div>
+                <input data-field="iconUrl" name="shortcuts[0].iconUrl" type="url" required>
+                <button type="button" data-action="upload" hidden>파일 선택</button>
+                <input class="icon-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+            </div>
         </td>
         <td>
             <input data-field="targetUrl" name="shortcuts[0].targetUrl" type="url" required>

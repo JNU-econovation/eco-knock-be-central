@@ -75,6 +75,7 @@ class GuestAuthorizationE2ETest(
         val aiStatus = requestStatus("/ai/chat", accessToken, org.springframework.http.HttpMethod.POST)
         val aiHistoryStatus = requestStatus("/ai/chat/history", accessToken)
         val walletStatus = requestStatus("/wallet/me", accessToken)
+        val imageUploadUrlStatus = requestStatus("/storage/images/upload-url", accessToken, org.springframework.http.HttpMethod.POST)
         val adminStatus = requestStatus("/admin", accessToken)
         val unregisteredAdminStatus = requestStatus("/admin/not-registered", accessToken)
 
@@ -89,6 +90,7 @@ class GuestAuthorizationE2ETest(
         assertThat(aiStatus).isEqualTo(HttpStatus.FORBIDDEN)
         assertThat(aiHistoryStatus).isEqualTo(HttpStatus.FORBIDDEN)
         assertThat(walletStatus).isEqualTo(HttpStatus.FORBIDDEN)
+        assertThat(imageUploadUrlStatus).isEqualTo(HttpStatus.FORBIDDEN)
         assertThat(adminStatus).isEqualTo(HttpStatus.FORBIDDEN)
         assertThat(unregisteredAdminStatus).isEqualTo(HttpStatus.FORBIDDEN)
     }

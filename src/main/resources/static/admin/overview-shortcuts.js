@@ -122,6 +122,21 @@ rows.addEventListener("click", (event) => {
     const row = button.closest("tr");
     const action = button.dataset.action;
 
+    if (action === "icon-mode") {
+        const uploadMode = button.dataset.iconMode === "upload";
+        row.querySelectorAll("button[data-action='icon-mode']").forEach((modeButton) => {
+            modeButton.classList.toggle("active", modeButton === button);
+        });
+        row.querySelector("input[data-field='iconUrl']").readOnly = uploadMode;
+        row.querySelector("button[data-action='upload']").hidden = !uploadMode;
+        return;
+    }
+
+    if (action === "upload") {
+        row.querySelector("input.icon-file").click();
+        return;
+    }
+
     if (action === "remove") {
         row.remove();
     }
@@ -143,6 +158,63 @@ rows.addEventListener("input", (event) => {
     }
 
     renderPreview();
+});
+
+rows.addEventListener("change", async (event) => {
+    if (!event.target.matches("input.icon-file")) {
+        return;
+    }
+
+    const fileInput = event.target;
+    const file = fileInput.files[0];
+    fileInput.value = "";
+    if (!file) {
+        return;
+    }
+
+    const row = fileInput.closest("tr");
+    const button = row.querySelector("button[data-action='upload']");
+    hideNotices();
+    button.disabled = true;
+    button.textContent = "업로드 중";
+
+    try {
+        const uploadUrlResponse = await fetch(form.dataset.imageUploadUrl, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({contentType: file.type}),
+        });
+        const uploadUrlBody = await uploadUrlResponse.json().catch(() => null);
+
+        if (!uploadUrlResponse.ok) {
+            showNotice(errorMessage, uploadUrlBody?.message || "이미지 업로드에 실패했습니다.");
+            return;
+        }
+
+        const uploadResponse = await fetch(uploadUrlBody.result.uploadUrl, {
+            method: "PUT",
+            headers: {
+                "Content-Type": file.type,
+            },
+            body: file,
+        });
+
+        if (!uploadResponse.ok) {
+            showNotice(errorMessage, "이미지 업로드에 실패했습니다.");
+            return;
+        }
+
+        row.querySelector("input[data-field='iconUrl']").value = uploadUrlBody.result.fileUrl;
+        renderPreview();
+        showNotice(successMessage, "아이콘을 업로드했습니다. 저장해야 반영됩니다.");
+    } catch (error) {
+        showNotice(errorMessage, "이미지 업로드에 실패했습니다.");
+    } finally {
+        button.disabled = false;
+        button.textContent = "파일 선택";
+    }
 });
 
 form.addEventListener("submit", async (event) => {
