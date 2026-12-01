@@ -46,7 +46,7 @@ SSO 회원별 서버 관리형 EVM 지갑을 생성하고, 암호화한 개인�
 - auth-econovation APP SSO 로그인과 HttpOnly JWT 쿠키 인증
 - `GUEST` 게스트 로그인과 24시간 하드 만료 세션
 - IP별 시간당 5회 게스트 로그인 제한
-- 게스트 역할별 API allowlist
+- 게스트 역할별 API allowlist ([게스트 정책](#게스트-정책))
 - 사용자·게스트 overview shortcut 조회·수정·기본값 재설정 및 grid size 변경
 - 텍스트 전용 AI 채팅과 최근 대화 최대 20쌍 전달
 - AI 응답의 채팅 이력 및 원본 응답 저장
@@ -572,7 +572,7 @@ sequenceDiagram
 - 회원은 모집 중인 그룹에 1~20자 지원서를 보낼 수 있고, 같은 그룹에는 대기 중인 지원서를 하나만 가질 수 있습니다.
 - 그룹장 또는 ADMIN이 지원서를 수락·거절하고, 그룹명·상세 설정·모집 설정 수정, 그룹원 제거, 그룹장 위임, 그룹 삭제를 수행합니다. 현재 그룹장은 제거할 수 없고, 정원은 현재 인원보다 작게 줄일 수 없습니다.
 - 그룹을 삭제하면 그룹원과 지원서가 함께 삭제됩니다.
-- 게스트는 그룹 조회(GET)만 할 수 있으며, `GET /groups/me`는 빈 목록을 반환합니다.
+- 게스트 권한은 [게스트 정책](#게스트-정책)을 따릅니다.
 
 ## API 요약
 
@@ -719,16 +719,29 @@ sequenceDiagram
 - Passport의 `roles`는 프로젝트의 `Member.role`로 변환하지 않으며, 관리자 접근 여부는 프로젝트 DB의 `Member.role`로 판단합니다.
 - CSR 관리자는 `POST /auth/admin`에 JSON 본문 `{"password":"..."}`을 보내 시스템 관리자 회원의 access/refresh HttpOnly 쿠키를 발급받을 수 있습니다. 이후 `credentials: 'include'`로 관리자 JSON API와 회원 정보 API를 호출할 수 있습니다.
 - `POST /auth/logout`은 인증 없이 호출할 수 있으며 access/refresh 쿠키를 삭제합니다. 유효한 refresh token의 jti가 Redis에 저장된 현재 세션과 일치할 때만 해당 세션도 폐기하므로, 오래된 token으로 최신 세션을 종료하지 않습니다.
-- 게스트는 `POST /auth/guest`로 `GUEST` 회원과 session cookie를 발급받습니다.
-- 게스트 세션은 최초 발급 시각부터 최대 24시간만 유효합니다. 재발급해도 만료 시각은 연장되지 않습니다.
-- 게스트 로그인은 IP별 시간당 5회로 제한되며 Redis Lua script로 횟수를 원자적으로 증가시킵니다.
-- 게스트는 `GET /profile`, `GET /overview/shortcuts`로 자신의 정보를 조회하고, `PUT /overview/shortcuts`, `PUT /overview/shortcuts/reset`, `PUT /overview/layout`으로 자신의 overview를 수정·초기화할 수 있습니다.
-- 게스트는 `GET/PUT /air-quality/timeseries/history/default`로 자신의 공기질 과거 시계열 기본 해상도를 조회·저장할 수 있습니다.
-- 게스트는 `GET /groups`, `GET /groups/**`로 그룹을 조회할 수 있지만 그룹 생성·지원·관리는 할 수 없습니다.
-- 그 외 공기질 조회 API와 SSE 스트림은 별도 공개 API입니다.
-- 게스트는 `/ai/chat`, `/wallet/**`, `/rewards/**`, 관리자 API 등 위에 나열한 것 외의 회원 전용·관리자 기능에는 접근할 수 없습니다.
-- 게스트 회원은 관리형 지갑을 생성하지 않습니다.
-- 만료된 게스트 회원은 5분 주기로 정리되며, 만료된 회원의 토큰은 인증에 사용할 수 없습니다. 회원 삭제 시 wallet·overview 데이터와 AI 채팅 이력이 DB cascade 정책에 따라 함께 삭제됩니다.
+- 공기질 timeseries·history 조회 API와 SSE 스트림은 인증 없이 사용할 수 있는 공개 API입니다(기본 해상도 API 제외).
+
+### 게스트 정책
+
+게스트 관련 규칙은 이 섹션에서 관리합니다.
+
+- `POST /auth/guest`로 `GUEST` 회원과 access/refresh 세션 쿠키(만료 시각 없이 브라우저 세션 동안 유지)를 발급받습니다.
+- 세션은 최초 발급 시각부터 최대 24시간만 유효하며, 재발급해도 만료 시각은 연장되지 않습니다.
+- 게스트 로그인은 IP별 시간당 5회로 제한되며, Redis Lua script로 횟수를 원자적으로 증가시킵니다.
+- 만료된 게스트 회원은 5분 주기로 정리되며, 만료된 회원의 토큰은 인증에 사용할 수 없습니다.
+- 게스트 데이터는 SSO 회원으로 승계되지 않으며, 게스트에게는 관리형 지갑을 만들지 않습니다.
+
+| 구분 | 게스트 허용 API |
+| --- | --- |
+| 내 정보 | `GET /profile` (`cohort`, `activeStatus`는 `null`) |
+| Overview | `GET /overview/shortcuts`, `PUT /overview/shortcuts`, `PUT /overview/shortcuts/reset`, `PUT /overview/layout` |
+| 공기질 기본 해상도 | `GET/PUT /air-quality/timeseries/history/default` |
+| 그룹 | `GET /groups`, `GET /groups/**` 조회만 가능 (`GET /groups/me`는 빈 목록) |
+| 공개 API | 공기질 조회·SSE 스트림 |
+
+위 표에 없는 API(`/ai/**`, `/wallet/**`, `/rewards/**`, 그룹 생성·지원·관리, 관리자 API 등)는 게스트가 호출하면 `403`입니다.
+
+회원이 삭제되면 wallet·overview·공기질 기본 해상도·그룹 가입/지원 데이터와 AI 채팅 이력이 DB `ON DELETE CASCADE`로 함께 삭제됩니다.
 
 ## 관리자 화면
 
@@ -828,8 +841,7 @@ Redis script는 `src/main/resources/redis`에 둡니다.
 - SSO 로그인은 auth-econovation 서버와 외부 네트워크에 의존합니다.
 - Whozin 실제 API 조회는 `WHOZIN_TOKEN`과 외부 네트워크에 의존합니다.
 - AI 채팅은 `AI_SERVER_HOST`로 설정한 외부 AI 서버에 의존합니다.
-- 게스트 데이터는 SSO 회원으로 승계되지 않습니다.
-- 게스트는 AI·지갑·보상·관리자 API와 overview·공기질 기본 해상도 외의 쓰기 API를 사용할 수 없습니다.
+- 게스트는 일부 API만 사용할 수 있고 데이터가 SSO 회원으로 승계되지 않습니다. 자세한 내용은 [게스트 정책](#게스트-정책)을 참고합니다.
 - API 문서는 Redis 공개 토글이 활성화된 경우에만 확인할 수 있습니다.
 - 관리형 지갑 개인키 복호화에는 생성 당시 사용한 `WALLET_ENCRYPTION_KEY`가 계속 필요합니다.
 - KRT 잔액 조회는 `SEPOLIA_RPC_URL`로 설정한 Ethereum Sepolia RPC 제공자에 의존합니다.
