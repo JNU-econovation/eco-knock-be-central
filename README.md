@@ -4,7 +4,7 @@
 
 또한 SSO·게스트 인증, 사용자 바로가기, 텍스트 AI 채팅, 관리자 SSR 화면, OpenAPI 문서 제어, Prometheus/Grafana 모니터링을 제공합니다.
 
-SSO 회원별 서버 관리형 EVM 지갑을 생성하고, 암호화한 개인키와 보상 수령 지갑 주소를 PostgreSQL에서 관리합니다.
+SSO 회원별 서버 관리형 EVM 지갑을 생성하고, 암호화한 개인키와 보상 수령 지갑 주소를 PostgreSQL에서 관리합니다. Whozin 재실 기록으로 매일 KRT 보상을 정산해 Ethereum Sepolia 컨트랙트로 지급하고, KRT 보유량 랭킹을 제공합니다.
 
 ## 목차
 
@@ -57,6 +57,9 @@ SSO 회원별 서버 관리형 EVM 지갑을 생성하고, 암호화한 개인�
 - SSO 회원별 서버 관리형 EVM 지갑 생성 및 암호화된 개인키 저장
 - 신규 회원 지갑 자동 생성과 기존 회원의 누락된 지갑 초기화
 - 게스트 회원의 관리형 지갑 생성 제외
+- Whozin 재실 시간 기반 일일 KRT 보상 정산과 Sepolia 보상 컨트랙트 일괄 지급
+- 회원별 KRT 보상 이력 페이지 조회
+- KRT 온체인 잔액 기준 보유량 랭킹과 Redis 캐시
 
 ## 기술 스택
 
@@ -414,6 +417,8 @@ Flyway는 `classpath:db/migration` 아래 SQL을 버전 순서대로 실행합�
 | V16 | 회원별 overview 레이아웃과 grid size 저장 테이블 생성 |
 | V17 | overview icon URL nullable 처리 및 회원 삭제 cascade 추가 |
 | V18 | 회원 삭제 시 `ai_chat_history`도 `ON DELETE CASCADE`로 삭제 |
+| V19 | 일일 보상 배치 `reward_distribution` 테이블 생성 |
+| V20 | 회원별 보상 내역 `reward_history` 테이블 생성 |
 | V23 | 공기질 materialized view를 aggregate 테이블로 전환하고 기존 raw 데이터 백필 |
 
 JPA 설정은 `ddl-auto: validate`이므로 애플리케이션 시작 시 엔티티와 DB 스키마가 일치하는지 검증합니다.
@@ -521,6 +526,39 @@ sequenceDiagram
 
 응답에는 `walletAddress`, `walletType`, `balance`, `symbol`이 포함됩니다. KRT의 18 decimals를 적용한 잔액은 JavaScript 숫자 정밀도 손실을 방지하기 위해 문자열로 반환합니다. 게스트 회원은 관리형 지갑을 생성하지 않으므로 이 API의 접근 대상에서 제외됩니다.
 
+### KRT 보유량 랭킹
+
+`GET /wallet/rankings?limit=3`은 게스트를 제외한 회원의 활성 보상 지갑 KRT 잔액을 내림차순으로 정렬해 상위 `limit`명(1~10, 기본 3)을 반환합니다. 잔액이 0인 지갑은 제외하고, 잔액이 같으면 회원 ID 오름차순으로 정렬합니다.
+
+랭킹 스냅샷은 Redis key `wallet:ranking:current`에 저장합니다. 캐시가 없으면 요청 시 즉시 계산해 저장하며, `WALLET_RANKING_SCHEDULER_ENABLED=true`이면 `WalletRankingScheduler`가 KST 1·4·7·10·13·16·19·22시에 갱신합니다.
+
+### KRT 보상 정산
+
+```mermaid
+sequenceDiagram
+    participant Scheduler as RewardDistributionScheduler
+    participant Backend as Central Backend
+    participant Whozin as Whozin API
+    participant DB as PostgreSQL
+    participant Chain as Sepolia 보상 컨트랙트
+
+    Scheduler->>Backend: 전날 보상 정산 (KST 00:10·00:20·00:30)
+    Backend->>Whozin: 전날 재실 회원 조회
+    Backend->>DB: cohort·이름으로 회원 매칭, 활성 보상 지갑 조회
+    Backend->>DB: reward_distribution(PENDING)·reward_history 저장
+    Backend->>Chain: distributeRewards 트랜잭션 전송 (SUBMITTING → SUBMITTED)
+    Chain-->>Backend: receipt 확인
+    Backend->>DB: CONFIRMED 또는 FAILED 기록
+```
+
+- `REWARD_SCHEDULER_ENABLED=true`일 때만 실행됩니다. 같은 날짜를 하루 세 번 시도하며, 날짜별 `batch_id`로 중복 지급을 막습니다.
+- 재실 30분 이상이면 출석 보상 5 KRT, 여기에 재실한 완전한 1시간마다 1 KRT를 더합니다.
+- Whozin 회원은 게스트가 아닌 회원 중 기수(cohort)와 이름이 정확히 한 명과 일치할 때만 지급합니다. 매칭 실패·중복 매칭·활성 보상 지갑 없음은 로그를 남기고 제외합니다.
+- 지급 대상이 없으면 배치를 만들지 않습니다.
+- `PENDING`·`FAILED` 배치는 다시 시도하고, `SUBMITTING`·`SUBMITTED` 배치는 컨트랙트의 처리 기록이나 트랜잭션 hash로 이어서 확인합니다.
+
+`GET /rewards/me/history?page=0&size=20`은 로그인한 회원의 보상 내역(출석·재실 시간)을 페이지 단위로 조회합니다. `page`는 0 이상, `size`는 1 이상 100 이하입니다.
+
 ## API 요약
 
 상세 요청·응답·오류 형식은 [API 문서](#api-문서)에서 확인합니다.
@@ -546,6 +584,8 @@ sequenceDiagram
 | AI | `POST` | `/ai/chat` | 이전 대화와 현재 질문을 이용한 AI 채팅 |
 | AI | `GET` | `/ai/chat/history` | USER·ADMIN 회원의 AI 채팅 과거 기록 조회 (limit 1~50, before 커서 기반) |
 | 지갑 | `GET` | `/wallet/me` | 현재 회원의 활성 보상 지갑 주소와 KRT 온체인 잔액 조회 |
+| 지갑 | `GET` | `/wallet/rankings` | KRT 보유량 랭킹 조회 (limit 1~10, 기본 3) |
+| 보상 | `GET` | `/rewards/me/history` | 내 KRT 보상 이력 페이지 조회 (page ≥ 0, size 1~100) |
 | 관리자 | `GET/PUT` | `/admin/api-docs-access` | API 문서 공개 상태 조회·변경 |
 | 관리자 | `GET/PUT` | `/admin/control-settings` | 자동제어 정책 조회·변경 |
 | 관리자 | `GET/POST` | `/admin/overview-shortcuts` | 기본 바로가기 조회·저장 |
@@ -760,3 +800,6 @@ Redis script는 `src/main/resources/redis`에 둡니다.
 - 관리형 지갑 개인키 복호화에는 생성 당시 사용한 `WALLET_ENCRYPTION_KEY`가 계속 필요합니다.
 - KRT 잔액 조회는 `SEPOLIA_RPC_URL`로 설정한 Ethereum Sepolia RPC 제공자에 의존합니다.
 - 사용자가 직접 등록하는 외부 EVM 지갑 전환 기능은 아직 구현되지 않았습니다.
+- KRT 보상 정산은 Whozin API, Sepolia RPC, 보상 분배 컨트랙트와 운영 지갑(`SEPOLIA_REWARD_OPERATOR_PRIVATE_KEY`)의 가스비 잔액에 의존합니다.
+- 보상 정산과 랭킹 갱신 스케줄러는 기본 비활성이며, 운영에서 환경 변수로 켜야 동작합니다.
+- 보상 대상 매칭은 Whozin의 기수·이름과 회원 정보가 정확히 일치해야 하며, 동명이인 등으로 여러 명이 매칭되면 지급하지 않습니다.
