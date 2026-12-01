@@ -8,6 +8,7 @@ SSO 회원별 서버 관리형 EVM 지갑을 생성하고, 암호화한 개인�
 
 ## 목차
 
+- [빠른 시작](#빠른-시작)
 - [아키텍처](#아키텍처)
 - [현재 구현 범위](#현재-구현-범위)
 - [기술 스택](#기술-스택)
@@ -26,6 +27,33 @@ SSO 회원별 서버 관리형 EVM 지갑을 생성하고, 암호화한 개인�
 - [gRPC](#grpc)
 - [Redis Script](#redis-script)
 - [제한사항](#제한사항)
+
+## 빠른 시작
+
+개발 환경에서 애플리케이션을 처음 띄우는 최소 절차입니다. 자세한 내용은 [실행 방법](#실행-방법)과 [환경 변수](#환경-변수)를 참고합니다.
+
+1. JDK 25, Docker, Docker Compose를 준비합니다.
+2. 저장소 루트에 `.env`를 만들고 [환경 변수 예시](#환경-변수)를 채웁니다. dev Compose와 애플리케이션이 모두 이 파일을 읽습니다.
+   - dev PostgreSQL 컨테이너의 기본 비밀번호는 `postgres`이므로 `DEV_POSTGRES_PASSWORD=postgres`를 함께 넣습니다.
+3. PostgreSQL, Redis, Prometheus, Grafana를 실행합니다.
+
+   ```bash
+   sh ./deploy/dev/dev.sh
+   ```
+
+4. 애플리케이션을 실행합니다. proto 코드는 자동 생성되고, Flyway가 스키마를 만듭니다.
+
+   ```bash
+   ./gradlew bootRun --args='--spring.profiles.active=dev'
+   ```
+
+5. 상태를 확인합니다.
+
+   ```bash
+   curl http://localhost:18082/actuator/health
+   ```
+
+임베디드 gRPC 서버가 없어도 애플리케이션은 시작되며, 공기질·조도 polling만 연결 실패 로그를 남기고 백오프합니다. Windows PowerShell은 `.\deploy\dev\dev.ps1`, `.\gradlew.bat`를 사용합니다.
 
 ## 아키텍처
 <img width="8141" height="5490" alt="eco-knock 아키텍처" src="https://github.com/user-attachments/assets/b23d4de0-3fae-4a5f-884e-0f27bc3a13d6" />
