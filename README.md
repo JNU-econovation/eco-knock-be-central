@@ -203,6 +203,8 @@ src/main/resources
 | `WALLET_ENCRYPTION_KEY` | 지갑 개인키 암호화에 사용할 Base64 인코딩된 32바이트 키 |
 | `SEPOLIA_RPC_URL` | Ethereum Sepolia 네트워크 조회에 사용할 RPC URL |
 | `SEPOLIA_KRT_TOKEN_ADDRESS` | Ethereum Sepolia에 배포된 KRT 컨트랙트 주소 |
+| `SEPOLIA_REWARD_DISTRIBUTOR_ADDRESS` | Ethereum Sepolia에 배포된 보상 분배(`distributeRewards`) 컨트랙트 주소 |
+| `SEPOLIA_REWARD_OPERATOR_PRIVATE_KEY` | 보상 분배 트랜잭션에 서명할 운영 지갑 개인키 |
 | `SSO_CLIENT_ID` | auth-econovation에 등록된 APP client id (`sso.login-page-base-url`은 로그인 화면, `sso.gateway-passport-url`은 Gateway Passport 검증 주소) |
 | `WHOZIN_TOKEN` | Whozin 공개 회원 API Bearer token |
 | `ADMIN_MASTER_PASSWORD` | 관리자 마스터 비밀번호 및 Grafana 비밀번호 |
@@ -232,6 +234,9 @@ src/main/resources
 | `PROD_REDIS_PORT` | `6379` |
 | `PROD_SERVER_PORT` | `18081` |
 | `PROD_GRAFANA_PORT` | `3000` |
+| `REWARD_SCHEDULER_ENABLED` | `false`. `true`일 때만 일일 KRT 보상 정산 스케줄러 실행 |
+| `WALLET_RANKING_SCHEDULER_ENABLED` | `false`. `true`일 때만 KRT 보유량 랭킹 캐시 갱신 스케줄러 실행 |
+| `AIR_QUALITY_SCHEDULER_ENABLED` | `true`. 공기질 aggregate incremental 집계 스케줄러 실행 여부 |
 
 예시:
 
@@ -241,6 +246,8 @@ AES256_KEY=12345678901234567890123456789012
 WALLET_ENCRYPTION_KEY=replace-with-base64-encoded-32-byte-key
 SEPOLIA_RPC_URL=https://replace-with-ethereum-sepolia-rpc-url
 SEPOLIA_KRT_TOKEN_ADDRESS=0xreplace-with-sepolia-krt-token-address
+SEPOLIA_REWARD_DISTRIBUTOR_ADDRESS=0xreplace-with-sepolia-reward-distributor-address
+SEPOLIA_REWARD_OPERATOR_PRIVATE_KEY=0xreplace-with-reward-operator-private-key
 SSO_CLIENT_ID=replace-with-sso-client-id
 WHOZIN_TOKEN=replace-with-whozin-token
 ADMIN_MASTER_PASSWORD=replace-with-admin-master-password
