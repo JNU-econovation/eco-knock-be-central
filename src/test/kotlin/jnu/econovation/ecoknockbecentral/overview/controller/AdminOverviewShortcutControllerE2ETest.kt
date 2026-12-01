@@ -339,6 +339,7 @@ class AdminOverviewShortcutControllerE2ETest(
         assertThat(response.statusCode).isEqualTo(HttpStatus.FORBIDDEN)
         assertThat(response.body).contains("접근 권한이 없습니다")
         assertThat(response.body).contains("/admin/access-denied.css")
+        assertThat(response.body).contains("action=\"/admin/logout\"")
     }
 
     @Test

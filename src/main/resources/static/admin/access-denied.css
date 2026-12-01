@@ -38,3 +38,30 @@ p {
     font-size: 15px;
     line-height: 1.5;
 }
+
+form {
+    margin-top: 24px;
+}
+
+button {
+    width: 100%;
+    min-height: 44px;
+    padding: 0 18px;
+    border: 1px solid #007aff;
+    border-radius: 12px;
+    color: #ffffff;
+    background: #007aff;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 650;
+    cursor: pointer;
+    transition: background 140ms ease, transform 140ms ease;
+}
+
+button:hover {
+    background: #0067d8;
+}
+
+button:active {
+    transform: scale(0.98);
+}
