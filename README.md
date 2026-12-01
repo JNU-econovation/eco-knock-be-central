@@ -40,6 +40,7 @@ SSO 회원별 서버 관리형 EVM 지갑을 생성하고, 암호화한 개인�
 - queue/consumer 기반 공기질·조도 리포트 저장
 - `1m`, `5m`, `15m`, `1h`, `4h`, `1d` 공기질 aggregate 테이블과 최근 3분 incremental 집계
 - 공기질 timeseries·history 조회 및 SSE 실시간 스트림
+- 회원·게스트별 공기질 과거 시계열 기본 해상도 저장
 - 조도와 최근 공기질을 기준으로 한 공기청정기 자동제어
 - auth-econovation APP SSO 로그인과 HttpOnly JWT 쿠키 인증
 - `GUEST` 게스트 로그인과 24시간 하드 만료 세션
@@ -420,6 +421,7 @@ Flyway는 `classpath:db/migration` 아래 SQL을 버전 순서대로 실행합�
 | V18 | 회원 삭제 시 `ai_chat_history`도 `ON DELETE CASCADE`로 삭제 |
 | V19 | 일일 보상 배치 `reward_distribution` 테이블 생성 |
 | V20 | 회원별 보상 내역 `reward_history` 테이블 생성 |
+| V21 | 회원별 공기질 과거 시계열 기본 해상도 `air_quality_history_setting` 생성, 기존 회원은 `FIFTEEN_MINUTES`로 백필 |
 | V22 | `groups`, `group_member`, `group_application` 테이블 생성 |
 | V23 | 공기질 materialized view를 aggregate 테이블로 전환하고 기존 raw 데이터 백필 |
 
@@ -720,8 +722,10 @@ sequenceDiagram
 - 게스트 세션은 최초 발급 시각부터 최대 24시간만 유효합니다. 재발급해도 만료 시각은 연장되지 않습니다.
 - 게스트 로그인은 IP별 시간당 5회로 제한되며 Redis Lua script로 횟수를 원자적으로 증가시킵니다.
 - 게스트는 `GET /profile`, `GET /overview/shortcuts`로 자신의 정보를 조회하고, `PUT /overview/shortcuts`, `PUT /overview/shortcuts/reset`, `PUT /overview/layout`으로 자신의 overview를 수정·초기화할 수 있습니다.
-- 공기질 조회 API와 SSE 스트림은 별도 공개 API입니다.
-- 게스트는 `/ai/chat`, `/wallet/me`, 관리자 API 등 overview 외의 회원 전용·관리자 기능에는 접근할 수 없습니다.
+- 게스트는 `GET/PUT /air-quality/timeseries/history/default`로 자신의 공기질 과거 시계열 기본 해상도를 조회·저장할 수 있습니다.
+- 게스트는 `GET /groups`, `GET /groups/**`로 그룹을 조회할 수 있지만 그룹 생성·지원·관리는 할 수 없습니다.
+- 그 외 공기질 조회 API와 SSE 스트림은 별도 공개 API입니다.
+- 게스트는 `/ai/chat`, `/wallet/**`, `/rewards/**`, 관리자 API 등 위에 나열한 것 외의 회원 전용·관리자 기능에는 접근할 수 없습니다.
 - 게스트 회원은 관리형 지갑을 생성하지 않습니다.
 - 만료된 게스트 회원은 5분 주기로 정리되며, 만료된 회원의 토큰은 인증에 사용할 수 없습니다. 회원 삭제 시 wallet·overview 데이터와 AI 채팅 이력이 DB cascade 정책에 따라 함께 삭제됩니다.
 
@@ -824,7 +828,7 @@ Redis script는 `src/main/resources/redis`에 둡니다.
 - Whozin 실제 API 조회는 `WHOZIN_TOKEN`과 외부 네트워크에 의존합니다.
 - AI 채팅은 `AI_SERVER_HOST`로 설정한 외부 AI 서버에 의존합니다.
 - 게스트 데이터는 SSO 회원으로 승계되지 않습니다.
-- 게스트는 AI 기능과 쓰기·관리자 API를 사용할 수 없습니다.
+- 게스트는 AI·지갑·보상·관리자 API와 overview·공기질 기본 해상도 외의 쓰기 API를 사용할 수 없습니다.
 - API 문서는 Redis 공개 토글이 활성화된 경우에만 확인할 수 있습니다.
 - 관리형 지갑 개인키 복호화에는 생성 당시 사용한 `WALLET_ENCRYPTION_KEY`가 계속 필요합니다.
 - KRT 잔액 조회는 `SEPOLIA_RPC_URL`로 설정한 Ethereum Sepolia RPC 제공자에 의존합니다.
