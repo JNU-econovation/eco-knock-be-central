@@ -4,11 +4,12 @@
 
 또한 SSO·게스트 인증, 사용자 바로가기, 텍스트 AI 채팅, 관리자 SSR 화면, OpenAPI 문서 제어, Prometheus/Grafana 모니터링을 제공합니다.
 
-SSO 회원별 서버 관리형 EVM 지갑을 생성하고, 암호화한 개인키와 보상 수령 지갑 주소를 PostgreSQL에서 관리합니다.
+SSO 회원별 서버 관리형 EVM 지갑을 생성하고, 암호화한 개인키와 보상 수령 지갑 주소를 PostgreSQL에서 관리합니다. Whozin 재실 기록으로 매일 KRT 보상을 정산해 Ethereum Sepolia 컨트랙트로 지급하고, KRT 보유량 랭킹과 그룹(부서·스터디) 관리 기능을 제공합니다.
 
 ## 목차
 
-- [시스템 구성](#시스템-구성)
+- [빠른 시작](#빠른-시작)
+- [아키텍처](#아키텍처)
 - [현재 구현 범위](#현재-구현-범위)
 - [기술 스택](#기술-스택)
 - [프로젝트 구조](#프로젝트-구조)
@@ -24,7 +25,35 @@ SSO 회원별 서버 관리형 EVM 지갑을 생성하고, 암호화한 개인�
 - [API 문서](#api-문서)
 - [모니터링](#모니터링)
 - [gRPC](#grpc)
+- [Redis Script](#redis-script)
 - [제한사항](#제한사항)
+
+## 빠른 시작
+
+개발 환경에서 애플리케이션을 처음 띄우는 최소 절차입니다. 자세한 내용은 [실행 방법](#실행-방법)과 [환경 변수](#환경-변수)를 참고합니다.
+
+1. JDK 25, Docker, Docker Compose를 준비합니다.
+2. 저장소 루트에 `.env`를 만들고 [환경 변수 예시](#환경-변수)를 채웁니다. dev Compose와 애플리케이션이 모두 이 파일을 읽습니다.
+   - dev PostgreSQL 컨테이너의 기본 비밀번호는 `postgres`이므로 `DEV_POSTGRES_PASSWORD=postgres`를 함께 넣습니다.
+3. PostgreSQL, Redis, Prometheus, Grafana를 실행합니다.
+
+   ```bash
+   sh ./deploy/dev/dev.sh
+   ```
+
+4. 애플리케이션을 실행합니다. proto 코드는 자동 생성되고, Flyway가 스키마를 만듭니다.
+
+   ```bash
+   ./gradlew bootRun --args='--spring.profiles.active=dev'
+   ```
+
+5. 상태를 확인합니다.
+
+   ```bash
+   curl http://localhost:18082/actuator/health
+   ```
+
+임베디드 gRPC 서버가 없어도 애플리케이션은 시작되며, 공기질·조도 polling만 연결 실패 로그를 남기고 백오프합니다. Windows PowerShell은 `.\deploy\dev\dev.ps1`, `.\gradlew.bat`를 사용합니다.
 
 ## 아키텍처
 <img width="8141" height="5490" alt="eco-knock 아키텍처" src="https://github.com/user-attachments/assets/b23d4de0-3fae-4a5f-884e-0f27bc3a13d6" />
@@ -40,11 +69,12 @@ SSO 회원별 서버 관리형 EVM 지갑을 생성하고, 암호화한 개인�
 - queue/consumer 기반 공기질·조도 리포트 저장
 - `1m`, `5m`, `15m`, `1h`, `4h`, `1d` 공기질 aggregate 테이블과 최근 3분 incremental 집계
 - 공기질 timeseries·history 조회 및 SSE 실시간 스트림
+- 회원·게스트별 공기질 과거 시계열 기본 해상도 저장
 - 조도와 최근 공기질을 기준으로 한 공기청정기 자동제어
 - auth-econovation APP SSO 로그인과 HttpOnly JWT 쿠키 인증
 - `GUEST` 게스트 로그인과 24시간 하드 만료 세션
 - IP별 시간당 5회 게스트 로그인 제한
-- 게스트 역할별 API allowlist
+- 게스트 역할별 API allowlist ([게스트 정책](#게스트-정책))
 - 사용자·게스트 overview shortcut 조회·수정·기본값 재설정 및 grid size 변경
 - 텍스트 전용 AI 채팅과 최근 대화 최대 20쌍 전달
 - AI 응답의 채팅 이력 및 원본 응답 저장
@@ -57,6 +87,10 @@ SSO 회원별 서버 관리형 EVM 지갑을 생성하고, 암호화한 개인�
 - SSO 회원별 서버 관리형 EVM 지갑 생성 및 암호화된 개인키 저장
 - 신규 회원 지갑 자동 생성과 기존 회원의 누락된 지갑 초기화
 - 게스트 회원의 관리형 지갑 생성 제외
+- Whozin 재실 시간 기반 일일 KRT 보상 정산과 Sepolia 보상 컨트랙트 일괄 지급
+- 회원별 KRT 보상 이력 페이지 조회
+- KRT 온체인 잔액 기준 보유량 랭킹과 Redis 캐시
+- 그룹 생성·둘러보기·지원·수락/거절·그룹원 관리·그룹장 위임·삭제
 
 ## 기술 스택
 
@@ -77,7 +111,12 @@ SSO 회원별 서버 관리형 EVM 지갑을 생성하고, 암호화한 개인�
 ```text
 src/main/java/jnu/econovation/ecoknockbecentral
 ├─ ai/model/entity
-├─ airquality/model/entity
+├─ airquality
+│  ├─ model
+│  └─ readmodel
+├─ auth
+│  ├─ core/passport
+│  └─ web
 ├─ common
 │  ├─ exception
 │  ├─ security
@@ -88,12 +127,34 @@ src/main/java/jnu/econovation/ecoknockbecentral
 │  │  └─ util
 │  └─ dto/response
 ├─ control/model
+├─ group
+│  ├─ controller
+│  ├─ dto
+│  ├─ model
+│  ├─ repository
+│  └─ service
 ├─ light/model/entity
 ├─ member/model
-├─ wallet
-└─ overview/model
+├─ overview/model
+├─ reward
+│  ├─ client
+│  ├─ controller
+│  ├─ model
+│  ├─ repository
+│  ├─ scheduler
+│  └─ service
+└─ wallet
+   ├─ client
+   ├─ controller
+   ├─ event
+   ├─ initializer
+   ├─ repository
+   ├─ scheduler
+   ├─ security
+   └─ service
 
 src/main/kotlin/jnu/econovation/ecoknockbecentral
+├─ admin
 ├─ ai
 │  ├─ client
 │  ├─ config
@@ -176,6 +237,8 @@ src/main/resources
 | `WALLET_ENCRYPTION_KEY` | 지갑 개인키 암호화에 사용할 Base64 인코딩된 32바이트 키 |
 | `SEPOLIA_RPC_URL` | Ethereum Sepolia 네트워크 조회에 사용할 RPC URL |
 | `SEPOLIA_KRT_TOKEN_ADDRESS` | Ethereum Sepolia에 배포된 KRT 컨트랙트 주소 |
+| `SEPOLIA_REWARD_DISTRIBUTOR_ADDRESS` | Ethereum Sepolia에 배포된 보상 분배(`distributeRewards`) 컨트랙트 주소 |
+| `SEPOLIA_REWARD_OPERATOR_PRIVATE_KEY` | 보상 분배 트랜잭션에 서명할 운영 지갑 개인키 |
 | `SSO_CLIENT_ID` | auth-econovation에 등록된 APP client id (`sso.login-page-base-url`은 로그인 화면, `sso.gateway-passport-url`은 Gateway Passport 검증 주소) |
 | `WHOZIN_TOKEN` | Whozin 공개 회원 API Bearer token |
 | `ADMIN_MASTER_PASSWORD` | 관리자 마스터 비밀번호 및 Grafana 비밀번호 |
@@ -205,6 +268,9 @@ src/main/resources
 | `PROD_REDIS_PORT` | `6379` |
 | `PROD_SERVER_PORT` | `18081` |
 | `PROD_GRAFANA_PORT` | `3000` |
+| `REWARD_SCHEDULER_ENABLED` | `false`. `true`일 때만 일일 KRT 보상 정산 스케줄러 실행 |
+| `WALLET_RANKING_SCHEDULER_ENABLED` | `false`. `true`일 때만 KRT 보유량 랭킹 캐시 갱신 스케줄러 실행 |
+| `AIR_QUALITY_SCHEDULER_ENABLED` | `true`. 공기질 aggregate incremental 집계 스케줄러 실행 여부 |
 
 예시:
 
@@ -214,6 +280,8 @@ AES256_KEY=12345678901234567890123456789012
 WALLET_ENCRYPTION_KEY=replace-with-base64-encoded-32-byte-key
 SEPOLIA_RPC_URL=https://replace-with-ethereum-sepolia-rpc-url
 SEPOLIA_KRT_TOKEN_ADDRESS=0xreplace-with-sepolia-krt-token-address
+SEPOLIA_REWARD_DISTRIBUTOR_ADDRESS=0xreplace-with-sepolia-reward-distributor-address
+SEPOLIA_REWARD_OPERATOR_PRIVATE_KEY=0xreplace-with-reward-operator-private-key
 SSO_CLIENT_ID=replace-with-sso-client-id
 WHOZIN_TOKEN=replace-with-whozin-token
 ADMIN_MASTER_PASSWORD=replace-with-admin-master-password
@@ -282,44 +350,7 @@ Compose 명령은 첫 번째 인자로 전달할 수 있습니다.
 sh ./deploy/prod/deploy.sh
 ```
 
-배포 스크립트는 저장소를 갱신한 뒤 운영 Compose를 실행합니다.
-
-- `APP_IMAGE`가 없으면 운영 서버에서 `deploy/prod/Dockerfile`로 app 이미지를 빌드합니다(`--build`).
-- `APP_IMAGE`가 있으면 빌드하지 않고 그 이미지를 `pull`한 뒤 `--no-build`로 실행합니다. CI/CD가 이 방식을 사용합니다.
-
-```bash
-APP_IMAGE=ghcr.io/jnu-econovation/eco-knock-be-central:sha-<커밋 7자리> sh ./deploy/prod/deploy.sh up
-```
-
-이전 커밋 이미지 태그로 같은 명령을 실행하면 롤백됩니다.
-
-### JDK 이미지
-
-`deploy/prod/Dockerfile`은 `eclipse-temurin` 빌드·런타임 이미지를 패치 버전과 digest까지 고정합니다. 버전 갱신은 Dependabot(`.github/dependabot.yml`)이 JDK 25 안에서 tag와 digest를 함께 PR로 올리며, 자동 머지하지 않습니다.
-
-런타임 이미지는 CVE-2026-114938(Java2Shell) 임시 완화로 `JAVA_TOOL_OPTIONS=-XX:-UseBASE64Intrinsics`를 설정합니다. 수정이 포함된 Temurin 빌드로 올린 뒤 제거합니다.
-
-### CI/CD
-
-`.github/workflows/ci-cd.yml`이 다음을 수행합니다.
-
-| job | 실행 조건 | 내용 |
-|---|---|---|
-| `test` | PR, `main` push | PostgreSQL·Redis service container와 더미 환경 변수로 `./gradlew test`. 결과는 참고용이며 publish·deploy를 막지 않습니다. |
-| `docker-build` | PR | `linux/amd64` 이미지 빌드만 확인(push 안 함) |
-| `publish` | upstream `main` push, 수동 실행 | GHCR에 `sha-<커밋>`과 `main` 태그로 push |
-| `deploy` | `publish` 이후 | SSH로 운영 서버에서 `APP_IMAGE=... deploy.sh up` 실행 후 readiness 확인 |
-
-`deploy` job은 GitHub `production` environment의 다음 secret을 사용합니다.
-
-| Secret | 설명 |
-|---|---|
-| `PROD_SSH_HOST` / `PROD_SSH_PORT` / `PROD_SSH_USER` | 운영 서버 SSH 접속 정보 |
-| `PROD_SSH_KEY` | 배포용 SSH 개인키 |
-| `PROD_SSH_KNOWN_HOSTS` | 운영 서버 host key(`ssh-keyscan` 결과) |
-| `PROD_DEPLOY_PATH` | 운영 서버의 저장소 경로 |
-
-운영 서버는 GHCR 이미지를 받을 수 있어야 합니다. 패키지가 private이면 서버에서 `read:packages` 권한 토큰으로 `docker login ghcr.io`를 한 번 실행합니다.
+배포 스크립트는 저장소를 갱신한 뒤 운영 Compose를 실행합니다. `main` 머지 후에는 CI/CD가 GHCR 이미지를 publish하고 SSH로 운영 서버에 배포합니다. `APP_IMAGE` 지정·롤백, JDK 이미지 고정, CI/CD job과 secret은 [운영 배포와 CI/CD](./docs/deploy/production-deploy.md)에 정리했습니다.
 
 ### 로컬 실행과 테스트
 
@@ -380,26 +411,17 @@ Flyway는 `classpath:db/migration` 아래 SQL을 버전 순서대로 실행합�
 | V16 | 회원별 overview 레이아웃과 grid size 저장 테이블 생성 |
 | V17 | overview icon URL nullable 처리 및 회원 삭제 cascade 추가 |
 | V18 | 회원 삭제 시 `ai_chat_history`도 `ON DELETE CASCADE`로 삭제 |
+| V19 | 일일 보상 배치 `reward_distribution` 테이블 생성 |
+| V20 | 회원별 보상 내역 `reward_history` 테이블 생성 |
+| V21 | 회원별 공기질 과거 시계열 기본 해상도 `air_quality_history_setting` 생성, 기존 회원은 `FIFTEEN_MINUTES`로 백필 |
+| V22 | `groups`, `group_member`, `group_application` 테이블 생성 |
 | V23 | 공기질 materialized view를 aggregate 테이블로 전환하고 기존 raw 데이터 백필 |
 
 JPA 설정은 `ddl-auto: validate`이므로 애플리케이션 시작 시 엔티티와 DB 스키마가 일치하는지 검증합니다.
 
 ### 공기질 Aggregate 테이블 성능 실험
 
-공기질 조회 전략은 기본 테스트와 분리한 수동 성능 실험으로 비교합니다.
-
-```bash
-./gradlew test
-./gradlew performanceTest
-```
-
-- `performanceTest`는 `performance` 태그만 실행하며 기본 `test`에서는 제외됩니다.
-- 로컬 PostgreSQL의 2099년 합성 초 단위 데이터 약 259만 건을 사용하고, `1m`부터 `1d`까지 모든 해상도에서 30개 포인트를 반환합니다.
-- 각 해상도에서 aggregate 테이블과 원본 직접 집계 API의 `result.content` 전체를 먼저 비교합니다. 포인트 순서·시각·품질·sample count는 정확히 일치해야 하며 실수값은 `1e-9` 이내만 허용합니다.
-- warm-cache 조건에서 20회 워밍업 뒤, 순서를 고정 시드로 섞은 100회 paired 측정으로 p50·p95·p99·min·max와 `RAW / AGGREGATE p50`을 출력합니다. 측정에는 HTTP 응답 본문 수신·DTO 생성·JSON 직렬화가 포함됩니다.
-- 쿼리 측정이 끝난 뒤 aggregate 테이블별 raw 기반 재구축 시간과 `pg_total_relation_size`를 별도로 출력합니다. 이 비용은 조회 응답시간에 포함하지 않습니다.
-
-따라서 결과는 **현재 구현된 Spring Data JPA 기반 aggregate API 경로와 JdbcTemplate 기반 원본 집계 API 경로를 로컬 warm-cache 환경에서 비교한 값**입니다. 운영 환경 전체의 성능, 동시 요청 처리량, 사용자 체감 성능을 일반화하지 않습니다. aggregate 테이블은 조회 시간을 줄이는 대신 재구축 시간·저장 공간·스케줄러 주기 내 최신 데이터 지연을 비용으로 가집니다. 성능 실험 중에는 `air-quality.scheduler.enabled=false`로 주기적 incremental 집계를 비활성화해 측정에 섞이지 않게 합니다.
+aggregate 테이블과 원본 직접 집계 API를 비교하는 수동 성능 실험은 기본 `test`에서 제외되며 `./gradlew performanceTest`로 실행합니다. 데이터 구성, 측정 방법, 결과 해석의 한계는 [공기질 Aggregate 테이블 성능 실험](./docs/performance/air-quality-aggregate-experiment.md)에 정리했습니다.
 
 ## 주요 데이터 흐름
 
@@ -487,6 +509,49 @@ sequenceDiagram
 
 응답에는 `walletAddress`, `walletType`, `balance`, `symbol`이 포함됩니다. KRT의 18 decimals를 적용한 잔액은 JavaScript 숫자 정밀도 손실을 방지하기 위해 문자열로 반환합니다. 게스트 회원은 관리형 지갑을 생성하지 않으므로 이 API의 접근 대상에서 제외됩니다.
 
+### KRT 보유량 랭킹
+
+`GET /wallet/rankings?limit=3`은 게스트를 제외한 회원의 활성 보상 지갑 KRT 잔액을 내림차순으로 정렬해 상위 `limit`명(1~10, 기본 3)을 반환합니다. 잔액이 0인 지갑은 제외하고, 잔액이 같으면 회원 ID 오름차순으로 정렬합니다.
+
+랭킹 스냅샷은 Redis key `wallet:ranking:current`에 저장합니다. 캐시가 없으면 요청 시 즉시 계산해 저장하며, `WALLET_RANKING_SCHEDULER_ENABLED=true`이면 `WalletRankingScheduler`가 KST 1·4·7·10·13·16·19·22시에 갱신합니다.
+
+### KRT 보상 정산
+
+```mermaid
+sequenceDiagram
+    participant Scheduler as RewardDistributionScheduler
+    participant Backend as Central Backend
+    participant Whozin as Whozin API
+    participant DB as PostgreSQL
+    participant Chain as Sepolia 보상 컨트랙트
+
+    Scheduler->>Backend: 전날 보상 정산 (KST 00:10·00:20·00:30)
+    Backend->>Whozin: 전날 재실 회원 조회
+    Backend->>DB: cohort·이름으로 회원 매칭, 활성 보상 지갑 조회
+    Backend->>DB: reward_distribution(PENDING)·reward_history 저장
+    Backend->>Chain: distributeRewards 트랜잭션 전송 (SUBMITTING → SUBMITTED)
+    Chain-->>Backend: receipt 확인
+    Backend->>DB: CONFIRMED 또는 FAILED 기록
+```
+
+- `REWARD_SCHEDULER_ENABLED=true`일 때만 실행됩니다. 같은 날짜를 하루 세 번 시도하며, 날짜별 `batch_id`로 중복 지급을 막습니다.
+- 재실 30분 이상이면 출석 보상 5 KRT, 여기에 재실한 완전한 1시간마다 1 KRT를 더합니다.
+- Whozin 회원은 게스트가 아닌 회원 중 기수(cohort)와 이름이 정확히 한 명과 일치할 때만 지급합니다. 매칭 실패·중복 매칭·활성 보상 지갑 없음은 로그를 남기고 제외합니다.
+- 지급 대상이 없으면 배치를 만들지 않습니다.
+- `PENDING`·`FAILED` 배치는 다시 시도하고, `SUBMITTING`·`SUBMITTED` 배치는 컨트랙트의 처리 기록이나 트랜잭션 hash로 이어서 확인합니다.
+
+`GET /rewards/me/history?page=0&size=20`은 로그인한 회원의 보상 내역(출석·재실 시간)을 페이지 단위로 조회합니다. `page`는 0 이상, `size`는 1 이상 100 이하입니다.
+
+### 그룹
+
+- 게스트가 아닌 회원은 그룹을 만들 수 있으며, 만든 회원이 그룹장이 됩니다. 그룹장은 그룹당 1명입니다.
+- 그룹명은 1~15자이고 중복될 수 없습니다. 소개는 1~100자, 유형은 `DEPARTMENT`·`STUDY`, 정원은 1~50명입니다.
+- 모집 방식은 상시 모집(`ALWAYS`)과 기간 모집(`PERIOD`)이며, 모집 상태는 `UPCOMING`·`RECRUITING`·`ALWAYS_RECRUITING`·`CLOSED`로 계산합니다.
+- 회원은 모집 중인 그룹에 1~20자 지원서를 보낼 수 있고, 같은 그룹에는 대기 중인 지원서를 하나만 가질 수 있습니다.
+- 그룹장 또는 ADMIN이 지원서를 수락·거절하고, 그룹명·상세 설정·모집 설정 수정, 그룹원 제거, 그룹장 위임, 그룹 삭제를 수행합니다. 현재 그룹장은 제거할 수 없고, 정원은 현재 인원보다 작게 줄일 수 없습니다.
+- 그룹을 삭제하면 그룹원과 지원서가 함께 삭제됩니다.
+- 게스트 권한은 [게스트 정책](#게스트-정책)을 따릅니다.
+
 ## API 요약
 
 상세 요청·응답·오류 형식은 [API 문서](#api-문서)에서 확인합니다.
@@ -512,6 +577,25 @@ sequenceDiagram
 | AI | `POST` | `/ai/chat` | 이전 대화와 현재 질문을 이용한 AI 채팅 |
 | AI | `GET` | `/ai/chat/history` | USER·ADMIN 회원의 AI 채팅 과거 기록 조회 (limit 1~50, before 커서 기반) |
 | 지갑 | `GET` | `/wallet/me` | 현재 회원의 활성 보상 지갑 주소와 KRT 온체인 잔액 조회 |
+| 지갑 | `GET` | `/wallet/rankings` | KRT 보유량 랭킹 조회 (limit 1~10, 기본 3) |
+| 보상 | `GET` | `/rewards/me/history` | 내 KRT 보상 이력 페이지 조회 (page ≥ 0, size 1~100) |
+| 그룹 | `POST` | `/groups` | 그룹 생성 (생성자가 그룹장) |
+| 그룹 | `GET` | `/groups` | 그룹 둘러보기 (`excludeClosed`, `sort`) |
+| 그룹 | `GET` | `/groups/me` | 내가 가입한 그룹 목록 |
+| 그룹 | `GET` | `/groups/{groupId}` | 그룹 상세와 내 가입·지원 상태 |
+| 그룹 | `GET` | `/groups/{groupId}/members` | 그룹원 식별 목록 (그룹원·ADMIN) |
+| 그룹 | `GET` | `/groups/{groupId}/members/management` | 관리용 그룹원 목록 (그룹장·ADMIN) |
+| 그룹 | `PUT` | `/groups/{groupId}/name` | 그룹명 수정 |
+| 그룹 | `PUT` | `/groups/{groupId}/detail` | 유형·소개·정원 수정 |
+| 그룹 | `PUT` | `/groups/{groupId}/recruitment` | 모집 방식·기간 수정 |
+| 그룹 | `PUT` | `/groups/{groupId}/leader` | 그룹장 위임 |
+| 그룹 | `DELETE` | `/groups/{groupId}/members/{memberId}` | 그룹원 제거 |
+| 그룹 | `DELETE` | `/groups/{groupId}` | 그룹 삭제 |
+| 그룹 지원 | `POST` | `/groups/{groupId}/applications` | 그룹 지원서 제출 |
+| 그룹 지원 | `GET` | `/groups/{groupId}/applications` | 대기 중인 지원서 목록 (그룹장·ADMIN) |
+| 그룹 지원 | `GET` | `/groups/{groupId}/applications/{applicationId}` | 대기 중인 지원서 상세 (그룹장·ADMIN) |
+| 그룹 지원 | `PUT` | `/groups/{groupId}/applications/{applicationId}/accept` | 지원서 수락 |
+| 그룹 지원 | `PUT` | `/groups/{groupId}/applications/{applicationId}/reject` | 지원서 거절 |
 | 관리자 | `GET/PUT` | `/admin/api-docs-access` | API 문서 공개 상태 조회·변경 |
 | 관리자 | `GET/PUT` | `/admin/control-settings` | 자동제어 정책 조회·변경 |
 | 관리자 | `GET/POST` | `/admin/overview-shortcuts` | 기본 바로가기 조회·저장 |
@@ -541,71 +625,17 @@ flowchart TD
     Policy --> Admin
 ```
 
-### SSO 로그인 전체 흐름
+### SSO 로그인
 
-SSO 로그인은 **브라우저가 콜백 URL을 호출하고, 백엔드가 받은 SSO 토큰을 Gateway에서 검증하는 방식**입니다. SSO 토큰 자체를 우리 서비스 API 인증에 계속 사용하지 않고, 검증이 끝난 뒤 우리 백엔드가 발급한 JWT 쿠키로 교체합니다.
+브라우저가 `/sso/login?redirect=...`로 SSO에 로그인하면 SSO가 브라우저를 백엔드 `/sso/callback`으로 돌려보냅니다. 백엔드는 받은 SSO 토큰을 Gateway Passport로 검증한 뒤, SSO 토큰 대신 프로젝트 자체 access/refresh JWT를 HttpOnly 쿠키로 발급하고 최종 주소로 `302` 이동시킵니다. 이후 프론트는 `credentials: 'include'`로 프로젝트 API를 호출합니다.
 
-```mermaid
-sequenceDiagram
-    participant U as 사용자 브라우저
-    participant B as eco-knock 중앙 백엔드
-    participant S as Econovation SSO
-    participant G as Gateway
-    participant D as DB·Redis
+- redirect 주소는 허용 목록으로 검증하며, 허용되지 않으면 `400`입니다.
+- `/sso/passport`는 Gateway upstream 전용 경로이므로 직접 접근을 네트워크·프록시에서 막아야 합니다.
+- 회원은 Passport의 `ssoMemberId`로 조회하거나 처음이면 생성합니다.
 
-    U->>B: GET /sso/login?redirect=최종_이동_주소
-    B->>B: redirect 허용 목록 검증
-    B->>U: redirect 쿠키 저장
-    B-->>U: 302 SSO 로그인 페이지 이동<br/>client-id + client-type=app
+시퀀스 다이어그램, 단계별 설명, 토큰별 역할은 [SSO 로그인 흐름](./docs/auth/sso-login-flow.md)에 정리했습니다.
 
-    U->>S: SSO 로그인
-    S-->>U: 302 /sso/callback?accessToken=SSO_ACCESS_TOKEN
-    U->>B: GET /sso/callback?accessToken=...
-
-    B->>G: POST /api/eco-knock<br/>Authorization: Bearer SSO_ACCESS_TOKEN
-    G->>G: SSO access token 검증
-    G->>B: POST /sso/passport<br/>X-User-Passport: Base64 Passport
-    B->>B: Passport 해석·구조·만료 검증
-    B-->>G: 해석·검증된 Passport 회원 정보 응답
-    G-->>B: upstream Passport 회원 정보 응답 전달
-
-    B->>D: ssoMemberId로 회원 조회 또는 생성
-    B->>D: refresh token jti 저장
-    B-->>U: accessToken·refreshToken HttpOnly 쿠키 발급<br/>redirect 쿠키 삭제 후 최종 주소로 302
-    U->>B: 이후 API 요청에 accessToken 쿠키 포함
-```
-
-#### 단계별로 이해하기
-
-1. 프론트엔드는 백엔드의 `/sso/login?redirect=...`을 호출합니다. `redirect`는 로그인 완료 후 돌아갈 프론트 주소입니다.
-2. 백엔드는 redirect 주소가 허용 목록에 있는지 확인한 뒤, 잠시 쿠키에 저장합니다. 허용되지 않은 주소면 SSO 페이지로 보내지 않고 `400`을 반환합니다.
-3. 백엔드는 SSO 로그인 화면으로 이동시키면서 `client-type=app`을 사용합니다.
-4. 사용자가 SSO에서 로그인하면 SSO 서버가 **사용자의 브라우저**를 백엔드의 `/sso/callback`으로 다시 보냅니다. 따라서 callback은 서버가 서버를 직접 호출하는 것이 아니라 브라우저가 백엔드에 보내는 `GET` 요청입니다.
-5. 백엔드는 callback query의 SSO `accessToken`을 Gateway에 `Authorization: Bearer` 헤더로 전달합니다.
-6. Gateway는 SSO 토큰을 검증하고, 검증된 회원 정보를 `X-User-Passport` 헤더로 내부 `/sso/passport` upstream에 전달합니다.
-7. 백엔드는 Passport에서 회원 정보를 읽어 프로젝트 DB의 `ssoMemberId` 기준으로 회원을 조회하거나 생성합니다. Passport의 `roles`는 프로젝트의 `Member.role`로 변환하지 않습니다.
-8. 백엔드는 SSO 토큰이 아닌 프로젝트 자체의 access/refresh JWT를 발급하고 HttpOnly 쿠키로 브라우저에 내려줍니다.
-9. 백엔드는 처음 저장해 둔 redirect 쿠키를 삭제하고 프론트를 최종 주소로 `302` 이동시킵니다.
-10. 이후 프론트는 `credentials: 'include'`로 요청하고, 브라우저가 프로젝트 JWT 쿠키를 자동으로 전송합니다.
-
-#### Q. 왜 SSO callback을 백엔드에 두나요?
-프론트가 SSO access token을 직접 저장하거나 Gateway에 전달하지 않게 하려고입니다.
-프론트는 /sso/login?redirect=...으로 브라우저를 이동시키기만 하면 됩니다. 로그인 완료 후 브라우저가 백엔드 callback을 호출하면, 백엔드가 SSO 토큰 검증, 회원 조회·생성, 프로젝트 JWT HttpOnly 쿠키 발급, 최종 redirect까지 처리합니다.
-그래서 CSR·관리자 SSR 모두 같은 로그인 흐름을 사용하고, 프론트는 로그인 후 credentials: 'include'로 프로젝트 API만 호출하면 됩니다.
-
-#### 토큰별 역할
-
-| 값 | 발급 주체 | 사용 위치 | 애플리케이션이 별도로 저장하는가? |
-| --- | --- | --- | --- |
-| SSO `accessToken` | Econovation SSO | callback에서 Gateway 검증 요청 | 저장하지 않음. callback URL에 잠시 포함 |
-| `X-User-Passport` | Gateway | `/sso/passport` 내부 upstream 요청 | 저장하지 않음 |
-| 프로젝트 `accessToken` | eco-knock 백엔드 | 이후 프로젝트 API 인증 | HttpOnly 쿠키 |
-| 프로젝트 `refreshToken` | eco-knock 백엔드 | access token 재발급 | HttpOnly 쿠키 |
-
-- `/sso/passport`는 Gateway upstream 전용 경로입니다. Gateway를 우회한 직접 접근은 네트워크 또는 프록시에서 차단해야 합니다.
-- callback URL에는 SSO access token이 잠시 포함되므로 callback 응답은 `Referrer-Policy: no-referrer`를 설정합니다.
-- callback의 SSO `refreshToken`과 `accessExpiredTime`은 사용하거나 저장하지 않습니다.
-- SSO 인증이 실패하거나 Passport가 만료·손상되면 내부 access/refresh 쿠키를 발급하지 않고 오류를 반환합니다.
+### 공통 인증 규칙
 
 - 일반 사용자와 관리자는 access/refresh JWT를 HttpOnly 쿠키로 사용합니다.
 - `GET /profile`은 access token으로 인증한 게스트·일반 회원·관리자의 `role`, `cohort`, `name`, `activeStatus`를 반환합니다. 게스트의 `cohort`와 `activeStatus`는 `null`입니다.
@@ -613,14 +643,29 @@ sequenceDiagram
 - Passport의 `roles`는 프로젝트의 `Member.role`로 변환하지 않으며, 관리자 접근 여부는 프로젝트 DB의 `Member.role`로 판단합니다.
 - CSR 관리자는 `POST /auth/admin`에 JSON 본문 `{"password":"..."}`을 보내 시스템 관리자 회원의 access/refresh HttpOnly 쿠키를 발급받을 수 있습니다. 이후 `credentials: 'include'`로 관리자 JSON API와 회원 정보 API를 호출할 수 있습니다.
 - `POST /auth/logout`은 인증 없이 호출할 수 있으며 access/refresh 쿠키를 삭제합니다. 유효한 refresh token의 jti가 Redis에 저장된 현재 세션과 일치할 때만 해당 세션도 폐기하므로, 오래된 token으로 최신 세션을 종료하지 않습니다.
-- 게스트는 `POST /auth/guest`로 `GUEST` 회원과 session cookie를 발급받습니다.
-- 게스트 세션은 최초 발급 시각부터 최대 24시간만 유효합니다. 재발급해도 만료 시각은 연장되지 않습니다.
-- 게스트 로그인은 IP별 시간당 5회로 제한되며 Redis Lua script로 횟수를 원자적으로 증가시킵니다.
-- 게스트는 `GET /profile`, `GET /overview/shortcuts`로 자신의 정보를 조회하고, `PUT /overview/shortcuts`, `PUT /overview/shortcuts/reset`, `PUT /overview/layout`으로 자신의 overview를 수정·초기화할 수 있습니다.
-- 공기질 조회 API와 SSE 스트림은 별도 공개 API입니다.
-- 게스트는 `/ai/chat`, `/wallet/me`, 관리자 API 등 overview 외의 회원 전용·관리자 기능에는 접근할 수 없습니다.
-- 게스트 회원은 관리형 지갑을 생성하지 않습니다.
-- 만료된 게스트 회원은 5분 주기로 정리되며, 만료된 회원의 토큰은 인증에 사용할 수 없습니다. 회원 삭제 시 wallet·overview 데이터와 AI 채팅 이력이 DB cascade 정책에 따라 함께 삭제됩니다.
+- 공기질 timeseries·history 조회 API와 SSE 스트림은 인증 없이 사용할 수 있는 공개 API입니다(기본 해상도 API 제외).
+
+### 게스트 정책
+
+게스트 관련 규칙은 이 섹션에서 관리합니다.
+
+- `POST /auth/guest`로 `GUEST` 회원과 access/refresh 세션 쿠키(만료 시각 없이 브라우저 세션 동안 유지)를 발급받습니다.
+- 세션은 최초 발급 시각부터 최대 24시간만 유효하며, 재발급해도 만료 시각은 연장되지 않습니다.
+- 게스트 로그인은 IP별 시간당 5회로 제한되며, Redis Lua script로 횟수를 원자적으로 증가시킵니다.
+- 만료된 게스트 회원은 5분 주기로 정리되며, 만료된 회원의 토큰은 인증에 사용할 수 없습니다.
+- 게스트 데이터는 SSO 회원으로 승계되지 않으며, 게스트에게는 관리형 지갑을 만들지 않습니다.
+
+| 구분 | 게스트 허용 API |
+| --- | --- |
+| 내 정보 | `GET /profile` (`cohort`, `activeStatus`는 `null`) |
+| Overview | `GET /overview/shortcuts`, `PUT /overview/shortcuts`, `PUT /overview/shortcuts/reset`, `PUT /overview/layout` |
+| 공기질 기본 해상도 | `GET/PUT /air-quality/timeseries/history/default` |
+| 그룹 | `GET /groups`, `GET /groups/**` 조회만 가능 (`GET /groups/me`는 빈 목록) |
+| 공개 API | 공기질 조회·SSE 스트림 |
+
+위 표에 없는 API(`/ai/**`, `/wallet/**`, `/rewards/**`, 그룹 생성·지원·관리, 관리자 API 등)는 게스트가 호출하면 `403`입니다.
+
+회원이 삭제되면 wallet·overview·공기질 기본 해상도·그룹 가입/지원 데이터와 AI 채팅 이력이 DB `ON DELETE CASCADE`로 함께 삭제됩니다.
 
 ## 관리자 화면
 
@@ -661,29 +706,7 @@ Actuator는 management 포트 `18082`에서 health, info, prometheus 지표를 �
 - Grafana prod: `PROD_GRAFANA_HOST`
 - Grafana 계정: `admin` / `ADMIN_MASTER_PASSWORD`
 
-앱은 `http.server.requests`, `http.client.requests`, `eco.knock.grpc.client`, `spring.data.repository.invocations`, `hikaricp.connections.acquire`의 histogram을 내보내고, HTTP 서버 요청에는 `100ms`, `300ms`, `1s` SLO 버킷을 추가합니다. 모든 지표에는 `application=eco-knock-be-central` 태그가 붙습니다. AI 서버·SSO·Whozin 호출은 Spring의 `RestClient.Builder`를 사용하므로 `http_client_requests_seconds`로 수집됩니다.
-
-prod에서는 다음 exporter도 scrape합니다. 외부 포트는 공개하지 않습니다.
-
-| job | 대상 | 비고 |
-|---|---|---|
-| `node` | node-exporter (`host.docker.internal:9100`) | host 네트워크로 실행하고 `NODE_EXPORTER_LISTEN_ADDRESS`(기본 `172.17.0.1:9100`, docker 브리지 게이트웨이)에만 바인딩합니다. 방화벽이 docker 대역에서 이 포트로 오는 접근을 막으면 허용해야 합니다. |
-| `cadvisor` | cAdvisor | 컨테이너별 CPU·메모리·네트워크·FS·OOM |
-| `postgres` | postgres-exporter | `PROD_POSTGRES_USERNAME` / `PROD_POSTGRES_PASSWORD` 사용 |
-| `redis` | redis-exporter | |
-| `blackbox-reachable`, `blackbox-health` | blackbox-exporter | `PROD_THIS_SERVER_URL`, `PROD_GRAFANA_HOST/api/health`, `AI_SERVER_HOST`, SSO 로그인 페이지, econovation gateway, Whozin 응답과 TLS 만료일 |
-| `prometheus` | Prometheus 자체 | |
-
-Grafana는 uid `prometheus` datasource와 `Eco Knock` 폴더의 대시보드 4개를 자동 provisioning합니다.
-
-| 대시보드 | 내용 |
-|---|---|
-| Eco Knock Overview | 서비스 UP, 요청·5xx·p95/p99·Apdex, heap·host 자원, 디스크 고갈 예측, TLS 만료, 가용성 SLO(99.5%)와 에러 버짓, 재시작·OOM |
-| Eco Knock Application | HTTP 서버(상태·URI·지연 분포·401/403), 외부 HTTP 호출, gRPC, JVM 메모리·GC·스레드·FD, Hikari, Spring Data 리포지토리, 로그 레벨 |
-| Eco Knock Infrastructure | 호스트 CPU·메모리·디스크·네트워크·PSI·시스템, 컨테이너, PostgreSQL, Redis, 외부 의존성 probe, embedded 서비스, Prometheus 자체 |
-| Eco Knock Pipelines | polling·queue 실패, 자동제어, 공기질 aggregate 집계, embedded 상태 |
-
-dev Compose에는 exporter가 없으므로 dev Grafana의 인프라 패널은 비어 있습니다.
+Grafana에는 `Eco Knock` 폴더의 Overview·Application·Infrastructure·Pipelines 대시보드가 자동 provisioning됩니다. prod에서는 node-exporter, cAdvisor, postgres/redis exporter, blackbox-exporter도 수집하며, dev에는 exporter가 없어 인프라 패널이 비어 있습니다. 수집 지표, exporter별 설정, 대시보드 구성은 [모니터링 지표와 대시보드](./docs/monitoring/metrics-and-dashboards.md)에 정리했습니다.
 
 ## gRPC
 
@@ -720,9 +743,11 @@ Redis script는 `src/main/resources/redis`에 둡니다.
 - SSO 로그인은 auth-econovation 서버와 외부 네트워크에 의존합니다.
 - Whozin 실제 API 조회는 `WHOZIN_TOKEN`과 외부 네트워크에 의존합니다.
 - AI 채팅은 `AI_SERVER_HOST`로 설정한 외부 AI 서버에 의존합니다.
-- 게스트 데이터는 SSO 회원으로 승계되지 않습니다.
-- 게스트는 AI 기능과 쓰기·관리자 API를 사용할 수 없습니다.
+- 게스트는 일부 API만 사용할 수 있고 데이터가 SSO 회원으로 승계되지 않습니다. 자세한 내용은 [게스트 정책](#게스트-정책)을 참고합니다.
 - API 문서는 Redis 공개 토글이 활성화된 경우에만 확인할 수 있습니다.
 - 관리형 지갑 개인키 복호화에는 생성 당시 사용한 `WALLET_ENCRYPTION_KEY`가 계속 필요합니다.
 - KRT 잔액 조회는 `SEPOLIA_RPC_URL`로 설정한 Ethereum Sepolia RPC 제공자에 의존합니다.
 - 사용자가 직접 등록하는 외부 EVM 지갑 전환 기능은 아직 구현되지 않았습니다.
+- KRT 보상 정산은 Whozin API, Sepolia RPC, 보상 분배 컨트랙트와 운영 지갑(`SEPOLIA_REWARD_OPERATOR_PRIVATE_KEY`)의 가스비 잔액에 의존합니다.
+- 보상 정산과 랭킹 갱신 스케줄러는 기본 비활성이며, 운영에서 환경 변수로 켜야 동작합니다.
+- 보상 대상 매칭은 Whozin의 기수·이름과 회원 정보가 정확히 일치해야 하며, 동명이인 등으로 여러 명이 매칭되면 지급하지 않습니다.
