@@ -92,6 +92,16 @@ ai-server:
   base-url: ${AI_SERVER_HOST}
   timeout: 30s
 
+cloud-storage:
+  host: ${CLOUD_STORAGE_HOST}
+  port: ${CLOUD_STORAGE_PORT}
+  public-url: ${CLOUD_STORAGE_PUBLIC_URL}
+  bucket: ${CLOUD_STORAGE_BUCKET_NAME}
+  region: ${CLOUD_STORAGE_REGION}
+  access-key: ${CLOUD_STORAGE_ACCESS_KEY}
+  secret-key: ${CLOUD_STORAGE_SECRET_KEY}
+  upload-url-expiration: 10m
+
 management:
   server:
     port: 18082
