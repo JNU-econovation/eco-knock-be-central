@@ -245,6 +245,13 @@ src/main/resources
 | `EMBEDDED_SERVER_HOST` | 임베디드 gRPC 서버 host |
 | `EMBEDDED_SERVER_GRPC_PORT` | 임베디드 gRPC 서버 port |
 | `AI_SERVER_HOST` | AI 서버 base URL |
+| `CLOUD_STORAGE_HOST` | SeaweedFS S3 API host. `http`로 시작하지 않으면 `https://`를 붙임 |
+| `CLOUD_STORAGE_PORT` | SeaweedFS S3 API port |
+| `CLOUD_STORAGE_PUBLIC_URL` | 업로드된 파일 URL(`{PUBLIC_URL}/buckets/{bucket}/{key}`)의 base URL |
+| `CLOUD_STORAGE_BUCKET_NAME` | 업로드 대상 bucket |
+| `CLOUD_STORAGE_REGION` | S3 서명에 사용할 region (예: `us-east-1`) |
+| `CLOUD_STORAGE_ACCESS_KEY` | SeaweedFS S3 access key |
+| `CLOUD_STORAGE_SECRET_KEY` | SeaweedFS S3 secret key |
 | `PROD_THIS_SERVER_URL` | 운영 관리자 origin 허용 목록에 사용할 서버 URL |
 | `PROD_GRAFANA_HOST` | 운영 Grafana 외부 HTTPS 주소 |
 
@@ -288,6 +295,13 @@ ADMIN_MASTER_PASSWORD=replace-with-admin-master-password
 EMBEDDED_SERVER_HOST=localhost
 EMBEDDED_SERVER_GRPC_PORT=6565
 AI_SERVER_HOST=http://localhost:8000
+CLOUD_STORAGE_HOST=http://localhost
+CLOUD_STORAGE_PORT=8333
+CLOUD_STORAGE_PUBLIC_URL=http://localhost:8888
+CLOUD_STORAGE_BUCKET_NAME=eco-knock
+CLOUD_STORAGE_REGION=us-east-1
+CLOUD_STORAGE_ACCESS_KEY=replace-with-access-key
+CLOUD_STORAGE_SECRET_KEY=replace-with-secret-key
 PROD_THIS_SERVER_URL=https://replace-with-server.example.com
 DEV_POSTGRES_HOST=localhost
 DEV_POSTGRES_PORT=5432
