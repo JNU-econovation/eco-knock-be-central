@@ -60,6 +60,13 @@ jobs:
       EMBEDDED_SERVER_HOST: localhost
       EMBEDDED_SERVER_GRPC_PORT: "6565"
       AI_SERVER_HOST: http://localhost:8000
+      CLOUD_STORAGE_HOST: http://localhost
+      CLOUD_STORAGE_PORT: "8333"
+      CLOUD_STORAGE_PUBLIC_URL: http://localhost:8888
+      CLOUD_STORAGE_BUCKET_NAME: ci-bucket
+      CLOUD_STORAGE_REGION: us-east-1
+      CLOUD_STORAGE_ACCESS_KEY: ci-access-key
+      CLOUD_STORAGE_SECRET_KEY: ci-secret-key
       PROD_THIS_SERVER_URL: http://localhost:18081
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

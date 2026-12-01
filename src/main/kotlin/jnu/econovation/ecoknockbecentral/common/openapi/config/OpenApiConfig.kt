@@ -164,6 +164,10 @@ class OpenApiConfig {
                 OpenApiConstants.GROUP_NEW_LEADER_NOT_MEMBER_EXAMPLE_NAME,
                 example(ErrorCode.GROUP_NEW_LEADER_NOT_MEMBER)
             )
+            components.addExamples(
+                OpenApiConstants.BAD_IMAGE_CONTENT_TYPE_EXAMPLE_NAME,
+                example(ErrorCode.BAD_IMAGE_CONTENT_TYPE)
+            )
         }
     }
 

@@ -10,5 +10,6 @@ public enum Domain {
     WALLET,
     AIR_QUALITY,
     AI,
-    GROUP
+    GROUP,
+    STORAGE
 }
