@@ -77,7 +77,12 @@ SSO 회원별 서버 관리형 EVM 지갑을 생성하고, 암호화한 개인�
 ```text
 src/main/java/jnu/econovation/ecoknockbecentral
 ├─ ai/model/entity
-├─ airquality/model/entity
+├─ airquality
+│  ├─ model
+│  └─ readmodel
+├─ auth
+│  ├─ core/passport
+│  └─ web
 ├─ common
 │  ├─ exception
 │  ├─ security
@@ -88,12 +93,34 @@ src/main/java/jnu/econovation/ecoknockbecentral
 │  │  └─ util
 │  └─ dto/response
 ├─ control/model
+├─ group
+│  ├─ controller
+│  ├─ dto
+│  ├─ model
+│  ├─ repository
+│  └─ service
 ├─ light/model/entity
 ├─ member/model
-├─ wallet
-└─ overview/model
+├─ overview/model
+├─ reward
+│  ├─ client
+│  ├─ controller
+│  ├─ model
+│  ├─ repository
+│  ├─ scheduler
+│  └─ service
+└─ wallet
+   ├─ client
+   ├─ controller
+   ├─ event
+   ├─ initializer
+   ├─ repository
+   ├─ scheduler
+   ├─ security
+   └─ service
 
 src/main/kotlin/jnu/econovation/ecoknockbecentral
+├─ admin
 ├─ ai
 │  ├─ client
 │  ├─ config
