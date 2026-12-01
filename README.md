@@ -4,7 +4,7 @@
 
 또한 SSO·게스트 인증, 사용자 바로가기, 텍스트 AI 채팅, 관리자 SSR 화면, OpenAPI 문서 제어, Prometheus/Grafana 모니터링을 제공합니다.
 
-SSO 회원별 서버 관리형 EVM 지갑을 생성하고, 암호화한 개인키와 보상 수령 지갑 주소를 PostgreSQL에서 관리합니다. Whozin 재실 기록으로 매일 KRT 보상을 정산해 Ethereum Sepolia 컨트랙트로 지급하고, KRT 보유량 랭킹을 제공합니다.
+SSO 회원별 서버 관리형 EVM 지갑을 생성하고, 암호화한 개인키와 보상 수령 지갑 주소를 PostgreSQL에서 관리합니다. Whozin 재실 기록으로 매일 KRT 보상을 정산해 Ethereum Sepolia 컨트랙트로 지급하고, KRT 보유량 랭킹과 그룹(부서·스터디) 관리 기능을 제공합니다.
 
 ## 목차
 
@@ -60,6 +60,7 @@ SSO 회원별 서버 관리형 EVM 지갑을 생성하고, 암호화한 개인�
 - Whozin 재실 시간 기반 일일 KRT 보상 정산과 Sepolia 보상 컨트랙트 일괄 지급
 - 회원별 KRT 보상 이력 페이지 조회
 - KRT 온체인 잔액 기준 보유량 랭킹과 Redis 캐시
+- 그룹 생성·둘러보기·지원·수락/거절·그룹원 관리·그룹장 위임·삭제
 
 ## 기술 스택
 
@@ -419,6 +420,7 @@ Flyway는 `classpath:db/migration` 아래 SQL을 버전 순서대로 실행합�
 | V18 | 회원 삭제 시 `ai_chat_history`도 `ON DELETE CASCADE`로 삭제 |
 | V19 | 일일 보상 배치 `reward_distribution` 테이블 생성 |
 | V20 | 회원별 보상 내역 `reward_history` 테이블 생성 |
+| V22 | `groups`, `group_member`, `group_application` 테이블 생성 |
 | V23 | 공기질 materialized view를 aggregate 테이블로 전환하고 기존 raw 데이터 백필 |
 
 JPA 설정은 `ddl-auto: validate`이므로 애플리케이션 시작 시 엔티티와 DB 스키마가 일치하는지 검증합니다.
@@ -559,6 +561,16 @@ sequenceDiagram
 
 `GET /rewards/me/history?page=0&size=20`은 로그인한 회원의 보상 내역(출석·재실 시간)을 페이지 단위로 조회합니다. `page`는 0 이상, `size`는 1 이상 100 이하입니다.
 
+### 그룹
+
+- 게스트가 아닌 회원은 그룹을 만들 수 있으며, 만든 회원이 그룹장이 됩니다. 그룹장은 그룹당 1명입니다.
+- 그룹명은 1~15자이고 중복될 수 없습니다. 소개는 1~100자, 유형은 `DEPARTMENT`·`STUDY`, 정원은 1~50명입니다.
+- 모집 방식은 상시 모집(`ALWAYS`)과 기간 모집(`PERIOD`)이며, 모집 상태는 `UPCOMING`·`RECRUITING`·`ALWAYS_RECRUITING`·`CLOSED`로 계산합니다.
+- 회원은 모집 중인 그룹에 1~20자 지원서를 보낼 수 있고, 같은 그룹에는 대기 중인 지원서를 하나만 가질 수 있습니다.
+- 그룹장 또는 ADMIN이 지원서를 수락·거절하고, 그룹명·상세 설정·모집 설정 수정, 그룹원 제거, 그룹장 위임, 그룹 삭제를 수행합니다. 현재 그룹장은 제거할 수 없고, 정원은 현재 인원보다 작게 줄일 수 없습니다.
+- 그룹을 삭제하면 그룹원과 지원서가 함께 삭제됩니다.
+- 게스트는 그룹 조회(GET)만 할 수 있으며, `GET /groups/me`는 빈 목록을 반환합니다.
+
 ## API 요약
 
 상세 요청·응답·오류 형식은 [API 문서](#api-문서)에서 확인합니다.
@@ -586,6 +598,23 @@ sequenceDiagram
 | 지갑 | `GET` | `/wallet/me` | 현재 회원의 활성 보상 지갑 주소와 KRT 온체인 잔액 조회 |
 | 지갑 | `GET` | `/wallet/rankings` | KRT 보유량 랭킹 조회 (limit 1~10, 기본 3) |
 | 보상 | `GET` | `/rewards/me/history` | 내 KRT 보상 이력 페이지 조회 (page ≥ 0, size 1~100) |
+| 그룹 | `POST` | `/groups` | 그룹 생성 (생성자가 그룹장) |
+| 그룹 | `GET` | `/groups` | 그룹 둘러보기 (`excludeClosed`, `sort`) |
+| 그룹 | `GET` | `/groups/me` | 내가 가입한 그룹 목록 |
+| 그룹 | `GET` | `/groups/{groupId}` | 그룹 상세와 내 가입·지원 상태 |
+| 그룹 | `GET` | `/groups/{groupId}/members` | 그룹원 식별 목록 (그룹원·ADMIN) |
+| 그룹 | `GET` | `/groups/{groupId}/members/management` | 관리용 그룹원 목록 (그룹장·ADMIN) |
+| 그룹 | `PUT` | `/groups/{groupId}/name` | 그룹명 수정 |
+| 그룹 | `PUT` | `/groups/{groupId}/detail` | 유형·소개·정원 수정 |
+| 그룹 | `PUT` | `/groups/{groupId}/recruitment` | 모집 방식·기간 수정 |
+| 그룹 | `PUT` | `/groups/{groupId}/leader` | 그룹장 위임 |
+| 그룹 | `DELETE` | `/groups/{groupId}/members/{memberId}` | 그룹원 제거 |
+| 그룹 | `DELETE` | `/groups/{groupId}` | 그룹 삭제 |
+| 그룹 지원 | `POST` | `/groups/{groupId}/applications` | 그룹 지원서 제출 |
+| 그룹 지원 | `GET` | `/groups/{groupId}/applications` | 대기 중인 지원서 목록 (그룹장·ADMIN) |
+| 그룹 지원 | `GET` | `/groups/{groupId}/applications/{applicationId}` | 대기 중인 지원서 상세 (그룹장·ADMIN) |
+| 그룹 지원 | `PUT` | `/groups/{groupId}/applications/{applicationId}/accept` | 지원서 수락 |
+| 그룹 지원 | `PUT` | `/groups/{groupId}/applications/{applicationId}/reject` | 지원서 거절 |
 | 관리자 | `GET/PUT` | `/admin/api-docs-access` | API 문서 공개 상태 조회·변경 |
 | 관리자 | `GET/PUT` | `/admin/control-settings` | 자동제어 정책 조회·변경 |
 | 관리자 | `GET/POST` | `/admin/overview-shortcuts` | 기본 바로가기 조회·저장 |
